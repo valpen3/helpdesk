@@ -20,7 +20,9 @@ docker compose ps
 
 ## Запуск с API
 
-Полный запуск требует Dockerfile приложения в корне репозитория. Образ
+Полный запуск требует Dockerfile приложения в корне репозитория и
+сертификат с ключом для Nginx. Для локального запуска выпустите их по
+[инструкции учебного УЦ](docs/tls.md). Образ
 должен содержать Python и запускать API на `0.0.0.0:8000`. Compose проверяет
 `GET /health` и ждёт готовности PostgreSQL, Redis и RabbitMQ перед запуском
 двух экземпляров API. HAProxy (`haproxy:3.2-alpine`) по очереди передаёт
@@ -34,12 +36,19 @@ API получает `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
 ```sh
 docker compose up -d --build --wait
 docker compose ps
-curl http://127.0.0.1:8000/health
-curl -i http://127.0.0.1:8000/
+curl --cacert .local/ca/ca.crt https://localhost:8443/health
+curl --cacert .local/ca/ca.crt -i https://localhost:8443/
 ```
 
-HAProxy публикует порт только на `127.0.0.1`. Если порт 8000 занят,
-измените `API_PORT` в `.env` и используйте этот порт в командах проверки.
+Единственный опубликованный порт приложения принадлежит Nginx. По умолчанию
+это `127.0.0.1:8443`. Адрес и порт задаются через `HTTPS_BIND` и `HTTPS_PORT`.
+Укажите в `TLS_DIR` каталог с `server.crt` и `server.key`, если используете
+свой сертификат.
+
+Nginx с ModSecurity пропускает методы GET, POST и PATCH и отклоняет тело
+более 100 КиБ. Один IP может отправить до 10 запросов за скользящие 60 секунд.
+Для стенда за внешним прокси потребуется отдельная настройка доверенных
+прокси, иначе лимит применяется к адресу непосредственного клиента Nginx.
 
 Когда в образе есть точка запуска `python -m app.worker`, подключите
 обработчик событий командой `docker compose --profile worker up -d --build --wait`.
@@ -48,7 +57,7 @@ HAProxy публикует порт только на `127.0.0.1`. Если по
 
 | Сеть | Сервисы |
 |---|---|
-| edge | HAProxy |
+| edge | Nginx, HAProxy |
 | api | HAProxy, api-1, api-2 |
 | data | api-1, api-2, PostgreSQL, Redis |
 | messages | api-1, api-2, RabbitMQ, Worker |

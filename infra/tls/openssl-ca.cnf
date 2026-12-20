@@ -1,0 +1,37 @@
+[ca]
+default_ca = local_ca
+
+[local_ca]
+dir = $ENV::HELPDESK_CA_DIR
+database = $dir/index.txt
+new_certs_dir = $dir/issued
+certificate = $dir/ca.crt
+private_key = $dir/ca.key
+serial = $dir/serial
+crlnumber = $dir/crlnumber
+default_md = sha256
+default_days = 90
+default_crl_days = 30
+policy = local_policy
+unique_subject = no
+
+[local_policy]
+commonName = supplied
+
+[req]
+distinguished_name = subject
+
+[subject]
+
+[ca_cert]
+basicConstraints = critical, CA:true, pathlen:0
+keyUsage = critical, keyCertSign, cRLSign
+subjectKeyIdentifier = hash
+
+[server_cert]
+basicConstraints = critical, CA:false
+keyUsage = critical, digitalSignature, keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost, DNS:helpdesk.test, IP:127.0.0.1
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
