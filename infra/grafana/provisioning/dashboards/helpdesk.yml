@@ -1,0 +1,9 @@
+apiVersion: 1
+providers:
+  - name: Helpdesk
+    folder: Helpdesk
+    type: file
+    disableDeletion: true
+    editable: false
+    options:
+      path: /var/lib/helpdesk-dashboards

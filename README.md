@@ -86,3 +86,5 @@ docker compose down
 ```
 
 Именованные тома сохраняют данные PostgreSQL и RabbitMQ после остановки.
+
+Для наблюдения за стендом используйте [Prometheus и Grafana](docs/monitoring.md).
