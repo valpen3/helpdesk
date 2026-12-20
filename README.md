@@ -37,7 +37,7 @@ docker compose logs -f api-1 api-2 worker
 | data | api-1, api-2, PostgreSQL, Redis и разовое задание backup |
 | messages | api-1, api-2, RabbitMQ, Worker |
 
-Если подсеть `api` пересекается с локальной сетью Docker, задайте `API_NETWORK_SUBNET` и свободный `HAPROXY_API_IP` из этой подсети. Для сети `edge` используйте `EDGE_NETWORK_SUBNET` и `NGINX_EDGE_IP`. При ручном переопределении `INTERNAL_CIDRS` сохраните в списке loopback и адрес HAProxy.
+Если подсеть `api` пересекается с локальной сетью Docker, задайте `API_NETWORK_SUBNET`, вложенный диапазон `API_NETWORK_IP_RANGE` и свободный `HAPROXY_API_IP` вне динамического диапазона. Для сети `edge` действуют те же правила с `EDGE_NETWORK_SUBNET`, `EDGE_NETWORK_IP_RANGE` и `NGINX_EDGE_IP`. При ручном переопределении `INTERNAL_CIDRS` сохраните в списке loopback и адрес HAProxy.
 
 Для проверки отказа выполните `docker compose stop api-1`. Через несколько секунд запросы к HAProxy обслуживает `api-2`. После `docker compose start api-1` и успешных проверок `/ready` оба экземпляра снова принимают запросы. Автоматический перезапуск срабатывает при выходе процесса.
 

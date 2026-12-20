@@ -175,11 +175,13 @@ networks:
     ipam:
       config:
         - subnet: ${EDGE_NETWORK_SUBNET:-172.30.252.0/28}
+          ip_range: ${EDGE_NETWORK_IP_RANGE:-172.30.252.8/29}
   api:
     internal: true
     ipam:
       config:
         - subnet: ${API_NETWORK_SUBNET:-172.30.251.0/28}
+          ip_range: ${API_NETWORK_IP_RANGE:-172.30.251.8/29}
   data:
     internal: true
   messages:
