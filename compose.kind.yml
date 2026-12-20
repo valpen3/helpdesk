@@ -1,0 +1,15 @@
+services:
+  api-1:
+    profiles: [compose-api]
+  api-2:
+    profiles: [compose-api]
+  haproxy:
+    depends_on: !reset []
+    environment:
+      API_1_ENDPOINT: helpdesk-pods-control-plane:30081
+      API_2_ENDPOINT: helpdesk-pods-control-plane:30082
+    networks: [kind]
+
+networks:
+  kind:
+    external: true

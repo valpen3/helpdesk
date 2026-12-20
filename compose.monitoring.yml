@@ -17,6 +17,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./infra/prometheus/scrape.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/api-targets.yml:/etc/prometheus/api-targets.yml:ro
       - ${TLS_CA_FILE:-./.local/ca/ca.crt}:/etc/prometheus/helpdesk-ca.crt:ro
       - prometheus-data:/prometheus
     networks: [metrics]

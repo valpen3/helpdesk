@@ -1,0 +1,5 @@
+services:
+  prometheus:
+    volumes:
+      - ./infra/kind/api-targets.yml:/etc/prometheus/api-targets.yml:ro
+    networks: [kind]

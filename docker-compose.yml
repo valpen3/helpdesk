@@ -51,6 +51,9 @@ services:
   haproxy:
     image: haproxy:3.2-alpine
     restart: unless-stopped
+    environment:
+      API_1_ENDPOINT: api-1:8000
+      API_2_ENDPOINT: api-2:8000
     volumes:
       - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     networks: [edge, api]

@@ -1,0 +1,6 @@
+- targets: ["helpdesk-pods-control-plane:30081"]
+  labels:
+    instance: api-1
+- targets: ["helpdesk-pods-control-plane:30082"]
+  labels:
+    instance: api-2

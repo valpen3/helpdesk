@@ -88,5 +88,7 @@ docker compose down
 Именованные тома сохраняют данные PostgreSQL и RabbitMQ после остановки.
 
 Для наблюдения за стендом используйте [Prometheus и Grafana](docs/monitoring.md).
+Если для задания №6 требуются поды Kubernetes, используйте
+[вариант с kind](docs/kind.md).
 Результаты испытаний и сценарии перед сдачей собраны
 в [проверках инфраструктуры](docs/verification.md).
