@@ -1,0 +1,9 @@
+.git
+.env*
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.dump
+**/*.sql.gz
+backups/
