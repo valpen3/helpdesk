@@ -51,14 +51,37 @@ services:
   haproxy:
     image: haproxy:3.2-alpine
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:${API_PORT:-8000}:8080"
     volumes:
       - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     networks: [edge, api]
     depends_on:
       - api-1
       - api-2
+
+  nginx:
+    image: owasp/modsecurity-crs:nginx@sha256:254e73f5add9a16a8a18b170da893bf7604619a0ef1bf4156f9c0a20c42cbcfd
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_BIND:-127.0.0.1}:${HTTPS_PORT:-8443}:8443"
+    volumes:
+      - ./infra/nginx/edge.conf:/etc/nginx/nginx.conf:ro
+      - ./infra/nginx/waf.conf:/etc/nginx/helpdesk-waf.conf:ro
+      - ./infra/nginx/rate-limit.js:/etc/nginx/rate-limit.js:ro
+      - type: bind
+        source: ${TLS_DIR:-./.local/tls}
+        target: /tls
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [edge]
+    depends_on:
+      - haproxy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/stub_status"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   postgres:
     image: postgres:16-alpine
