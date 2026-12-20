@@ -18,7 +18,9 @@ jobs:
       BOOTSTRAP_ADMIN_PASSWORD: ci-admin-only-2026
       COMPOSE_FILE: docker-compose.yml:load/compose.yaml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
       - name: Start the stand
         run: docker compose up -d --build --wait --wait-timeout 180 api-1 api-2 worker haproxy
       - name: Verify HAProxy and role checks
@@ -65,6 +67,19 @@ jobs:
           docker compose --profile jobs run --rm -T backup bash /scripts/restore.sh "/backups/$archive" tickets_restore_ci 1
           restored=$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d tickets_restore_ci -At -c "SELECT role, count(*) FROM users GROUP BY role ORDER BY role" -c "SELECT status FROM tickets"')
           test "$restored" = $'admin|1\nsupport|2\nuser|1\nclosed'
+      - name: Check HAProxy after stopping an API instance
+        shell: bash
+        run: |
+          docker compose stop api-1
+          for _ in {1..20}; do
+            if curl -fsSi --max-time 5 http://127.0.0.1:8000/ | grep -qi '^X-Instance: api-2'; then
+              break
+            fi
+            sleep 1
+          done
+          for _ in {1..5}; do
+            curl -fsSi --max-time 5 http://127.0.0.1:8000/ | grep -qi '^X-Instance: api-2'
+          done
       - name: Verify the HTTPS entry point
         shell: bash
         run: |
@@ -73,6 +88,9 @@ jobs:
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
             -addext 'subjectAltName=DNS:localhost' \
             -keyout .local/tls/server.key -out .local/tls/server.crt
+          sudo chgrp 101 .local/tls .local/tls/server.key .local/tls/server.crt
+          chmod 750 .local/tls
+          chmod 640 .local/tls/server.key .local/tls/server.crt
           docker compose -f docker-compose.yml up -d --wait --wait-timeout 180
           curl -fsS --retry 10 --retry-delay 1 --max-time 5 --cacert .local/tls/server.crt https://localhost:8443/ |
             grep -q 'Hello World'
