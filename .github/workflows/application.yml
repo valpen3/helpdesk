@@ -1,0 +1,72 @@
+name: Application smoke test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      POSTGRES_PASSWORD: ci-postgres-only
+      RABBITMQ_PASSWORD: ci-rabbitmq-only
+      BOOTSTRAP_ADMIN_PASSWORD: ci-admin-only-2026
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stand
+        run: docker compose up -d --build --wait --wait-timeout 180
+      - name: Verify HAProxy and role checks
+        shell: bash
+        run: |
+          for instance in api-1 api-2; do
+            docker compose exec -T "$instance" python -c \
+              "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=5).close()"
+          done
+          for _ in {1..20}; do
+            curl -fsSi --max-time 5 http://127.0.0.1:8000/ >> /tmp/ticket-api-headers || true
+            if grep -qi '^X-Instance: api-1' /tmp/ticket-api-headers && grep -qi '^X-Instance: api-2' /tmp/ticket-api-headers; then
+              break
+            fi
+            sleep 1
+          done
+          grep -qi '^X-Instance: api-1' /tmp/ticket-api-headers
+          grep -qi '^X-Instance: api-2' /tmp/ticket-api-headers
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/metrics)" = 404
+          python scripts/check_api.py http://127.0.0.1:8000
+      - name: Verify RabbitMQ delivery and Redis cache
+        shell: bash
+        run: |
+          for _ in {1..20}; do
+            docker compose logs --no-color worker > /tmp/ticket-worker.log
+            if grep -q '"event_type": "ticket_created"' /tmp/ticket-worker.log &&
+               test "$(grep -c '"event_type": "ticket_status_changed"' /tmp/ticket-worker.log)" -ge 2; then
+              break
+            fi
+            sleep 1
+          done
+          grep -q '"event_type": "ticket_created"' /tmp/ticket-worker.log
+          test "$(grep -c '"event_type": "ticket_status_changed"' /tmp/ticket-worker.log)" -ge 2
+          ttl=$(docker compose exec -T redis redis-cli TTL ticket:1)
+          test "$ttl" -gt 0
+          test "$ttl" -le 60
+      - name: Restore a fresh PostgreSQL backup
+        shell: bash
+        run: |
+          mkdir -m 700 backups
+          export BACKUP_UID=$(id -u) BACKUP_GID=$(id -g)
+          docker compose --profile jobs run --rm -T backup
+          archive=$(basename "$(find backups -name '*.dump' -print -quit)")
+          docker compose --profile jobs run --rm -T backup bash /scripts/restore.sh "/backups/$archive" tickets_restore_ci 1
+          restored=$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d tickets_restore_ci -At -c "SELECT role, count(*) FROM users GROUP BY role ORDER BY role" -c "SELECT status FROM tickets"')
+          test "$restored" = $'admin|1\nsupport|2\nuser|1\nclosed'
+      - name: Print diagnostics
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop the stand
+        if: always()
+        run: docker compose down -v

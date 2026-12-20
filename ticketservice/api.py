@@ -203,17 +203,19 @@ def change_status(ticket_id: TicketID, body: StatusChange, user: CurrentUser) ->
         row = connection.execute("SELECT * FROM tickets WHERE id = %s FOR UPDATE", (ticket_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Ticket not found")
-        if row["status"] == body.status:
-            return Ticket.model_validate(row)
-        if NEXT_STATUS.get(row["status"]) != body.status:
-            raise HTTPException(409, "Invalid status transition")
-        ticket = Ticket.model_validate(connection.execute(
-            "UPDATE tickets SET status = %s WHERE id = %s RETURNING *", (body.status.value, ticket_id),
-        ).fetchone())
-    if ticket.status == Status.CLOSED:
-        CLOSED.inc()
+        changed = row["status"] != body.status
+        if changed:
+            if NEXT_STATUS.get(row["status"]) != body.status:
+                raise HTTPException(409, "Invalid status transition")
+            row = connection.execute(
+                "UPDATE tickets SET status = %s WHERE id = %s RETURNING *", (body.status.value, ticket_id),
+            ).fetchone()
+        ticket = Ticket.model_validate(row)
     cache.invalidate(ticket.id)
-    publish("ticket_status_changed", ticket.id)
+    if changed:
+        if ticket.status == Status.CLOSED:
+            CLOSED.inc()
+        publish("ticket_status_changed", ticket.id)
     return ticket
 
 

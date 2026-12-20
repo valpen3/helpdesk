@@ -27,7 +27,7 @@ def process(channel, method, properties, body):
         log(logging.WARNING, "invalid_event")
         channel.basic_reject(method.delivery_tag, requeue=False)
         return
-    log(logging.INFO, "event_processed", event_type=kind, ticket_id=ticket_id)
+    log(logging.INFO, "event_processed", event_type=kind, ticket_id=ticket_id, event_time=event["time"])
     channel.basic_ack(method.delivery_tag)
     PROCESSED.labels(kind).inc()
 
