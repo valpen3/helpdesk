@@ -26,16 +26,19 @@ items:
               envFrom:
                 - secretRef:
                     name: dependencies
+              env:
+                - name: INSTANCE_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['instance']
               readinessProbe:
-                httpGet:
-                  path: /ready
-                  port: http
+                exec:
+                  command: ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=1.5).close()"]
                 periodSeconds: 2
                 timeoutSeconds: 2
               livenessProbe:
-                httpGet:
-                  path: /health
-                  port: http
+                exec:
+                  command: ["python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=1.5).close()"]
                 initialDelaySeconds: 5
                 periodSeconds: 5
                 timeoutSeconds: 2
@@ -59,6 +62,7 @@ items:
       name: api-1
     spec:
       type: NodePort
+      externalTrafficPolicy: Local
       selector:
         instance: api-1
       ports:
@@ -72,6 +76,7 @@ items:
       name: api-2
     spec:
       type: NodePort
+      externalTrafficPolicy: Local
       selector:
         instance: api-2
       ports:

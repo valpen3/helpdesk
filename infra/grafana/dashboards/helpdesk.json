@@ -176,7 +176,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(helpdesk_http_request_duration_seconds_bucket[5m])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ticket_api_request_duration_seconds_bucket[5m])))",
           "legendFormat": "p95"
         }
       ]
@@ -204,7 +204,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum by (result) (rate(helpdesk_cache_operations_total[5m]))",
+          "expr": "sum by (result) (rate(ticket_cache_reads_total[5m]))",
           "legendFormat": "{{result}}"
         }
       ]

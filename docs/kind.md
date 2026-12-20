@@ -39,14 +39,17 @@ HAProxy проверяет `/ready` на двух отдельных NodePort и
 чтобы поды получили актуальные адреса. После пересборки образа повторите
 `kind load docker-image` и перезапустите Deployment той же командой.
 
-Для запуска Worker добавьте `--profile worker` к команде Compose. Для
-мониторинга используйте такой порядок конфигураций, чтобы Prometheus
-собирал точки обоих подов через разные NodePort.
+Worker запускается вместе с остальными сервисами Compose. Для мониторинга
+используйте такой порядок конфигураций, чтобы Prometheus собирал точки обоих
+подов через разные NodePort. После его запуска обновите Secret с внутренним
+адресом Prometheus и перезапустите поды.
 
 ```sh
 docker compose -p helpdesk-kind \
   -f docker-compose.yml -f compose.monitoring.yml -f compose.kind.yml \
   -f compose.kind.monitoring.yml up -d --wait
+sh infra/kind/connect.sh
+kubectl --context kind-helpdesk-pods -n helpdesk rollout restart deployment
 ```
 
 Для проверки правил межсетевого экрана используйте

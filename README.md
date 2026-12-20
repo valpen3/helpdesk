@@ -1,93 +1,52 @@
-# Helpdesk
+# TicketService
 
-Локальный стенд сервиса заявок. Для запуска нужны Docker и Docker Compose.
+Сервис заявок в техподдержку. FastAPI предоставляет Swagger UI, PostgreSQL хранит заявки и пользователей, Redis кэширует карточки на 60 секунд, RabbitMQ доставляет события в Worker.
 
-## Настройка
+## Запуск
 
-Скопируйте `.env.example` в `.env` и заполните
-`POSTGRES_PASSWORD` и `RABBITMQ_PASSWORD`. Значения используются при первой
-инициализации хранилищ. При изменении паролей в существующей установке
-обновите учётные данные также в PostgreSQL и RabbitMQ.
-
-Compose запускает PostgreSQL (`postgres:16-alpine`), Redis (`redis:7-alpine`)
-и RabbitMQ (`rabbitmq:4.2-alpine`). Все три сервиса доступны по именам
-внутри проекта, их порты на хосте не опубликованы.
-
-```sh
-docker compose up -d --wait postgres redis rabbitmq
-docker compose ps
-```
-
-## Запуск с API
-
-Полный запуск требует Dockerfile приложения в корне репозитория и
-сертификат с ключом для Nginx. Для локального запуска выпустите их по
-[инструкции учебного УЦ](docs/tls.md). Образ
-должен содержать Python и запускать API на `0.0.0.0:8000`. Compose проверяет
-`GET /health` и ждёт готовности PostgreSQL, Redis и RabbitMQ перед запуском
-двух экземпляров API. HAProxy (`haproxy:3.2-alpine`) по очереди передаёт
-запросы экземплярам, которые отвечают на `GET /ready` статусом 200.
-Заголовок `X-Instance` показывает, какой экземпляр обслужил запрос.
-
-API получает `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`,
-`POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_URL`, `RABBITMQ_HOST`,
-`RABBITMQ_PORT`, `RABBITMQ_USER` и `RABBITMQ_PASSWORD`.
+Нужны Docker и Docker Compose. Скопируйте `.env.example` в `.env` и заполните `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD` и `BOOTSTRAP_ADMIN_PASSWORD`. Пароль администратора должен содержать 12–128 печатных ASCII-символов. При первом запуске API создаст таблицы и первого администратора. После этого смена значений `BOOTSTRAP_ADMIN_*` в `.env` не меняет существующую учётную запись. Пароли БД и брокера, заданные при инициализации томов, меняйте также в соответствующем сервисе. Подготовьте TLS-сертификат и ключ по [инструкции учебного УЦ](docs/tls.md).
 
 ```sh
 docker compose up -d --build --wait
 docker compose ps
-curl --cacert .local/ca/ca.crt https://localhost:8443/health
-curl --cacert .local/ca/ca.crt -i https://localhost:8443/
+curl --cacert .local/ca/ca.crt https://localhost:8443/
+docker compose logs -f api-1 api-2 worker
 ```
 
-Единственный опубликованный порт приложения принадлежит Nginx. По умолчанию
-это `127.0.0.1:8443`. Адрес и порт задаются через `HTTPS_BIND` и `HTTPS_PORT`.
-Укажите в `TLS_DIR` каталог с `server.crt` и `server.key`, если используете
-свой сертификат.
+Откройте `https://localhost:8443/docs` и нажмите **Authorize**, чтобы войти администратором. Создайте учётные записи с ролями `user` и `support` через `POST /users`. Пользователь видит свои заявки. Поддержка и администратор видят все заявки и меняют статусы `open → in_progress → closed`. Создание пользователей и смена ролей доступны администратору.
 
-Nginx с ModSecurity пропускает методы GET, POST и PATCH и отклоняет тело
-более 100 КиБ. Один IP может отправить до 10 запросов за скользящие 60 секунд.
-Для стенда за внешним прокси потребуется отдельная настройка доверенных
-прокси, иначе лимит применяется к адресу непосредственного клиента Nginx.
+Стенд публикует только HTTPS-порт Nginx, по умолчанию `127.0.0.1:8443`. Адрес и порт задаются через `HTTPS_BIND` и `HTTPS_PORT`. Nginx и ModSecurity ограничивают частоту, методы и размер запроса. HAProxy по очереди передаёт запросы экземплярам, ответившим 200 на `/ready`. Образы хранилищ указаны в [Compose](docker-compose.yml). Остановить стенд с сохранением томов можно командой `docker compose down`.
 
-Когда в образе есть точка запуска `python -m app.worker`, подключите
-обработчик событий командой `docker compose --profile worker up -d --build --wait`.
+## Параметры интеграции
+
+- Образ запускает API на порту 8000, Worker запускается из него командой `python -m ticketservice.worker`. Метрики Worker доступны по HTTP на внутреннем порту 9101.
+- `GET /health` показывает состояние процесса. `GET /ready` проверяет доступность БД и схему. Для HAProxy используйте `/ready` без клиентских заголовков. Prometheus собирает `/metrics` с каждого экземпляра API и Worker отдельно.
+- Установите уникальный `INSTANCE_NAME` на каждом экземпляре API. Ответы содержат `X-Instance`.
+- Для внешнего трафика Nginx перезаписывает `X-Real-IP` адресом клиента, а HAProxy сохраняет его только для соединений от Nginx. В `TRUSTED_PROXY_IPS` по умолчанию указан IP HAProxy в сети `api`. Uvicorn запускается с `--no-proxy-headers`. API принимает указанный клиентом адрес только через доверенный прокси и проверяет его по `ALLOWED_CLIENT_CIDRS`. Для локальной loopback-публикации по умолчанию разрешены все IP клиентов. Перед публикацией Nginx на внешнем интерфейсе задайте разрешённые подсети в `ALLOWED_CLIENT_CIDRS`.
+- В `INTERNAL_CIDRS` добавьте адреса HAProxy и Prometheus для прямых служебных запросов. Закройте `/health`, `/ready` и `/metrics` на внешнем прокси. Запросы этих маршрутов с `X-Real-IP` API отклоняет.
+- Для внешних БД и брокера можно задать `DATABASE_URL` и `AMQP_URL`. Они имеют приоритет над переменными `POSTGRES_*` и `RABBITMQ_*`. Redis настраивается через `REDIS_URL`. При использовании файла секрета API принимает путь из `BOOTSTRAP_ADMIN_PASSWORD_FILE`.
+- (API) Метрики `ticket_created_total`, `ticket_closed_total`, `ticket_cache_reads_total{result}` и `ticket_api_request_duration_seconds`. (Worker) `ticket_worker_messages_total{type}`. Очередь `ticket.events` устойчивая, сообщения постоянные, подтверждение после записи Worker в лог.
+- При отказе Redis карточка читается из PostgreSQL. Если инвалидирование уже существующего ключа не удалось, карточка может оставаться устаревшей до истечения TTL. При отказе PostgreSQL API и `/ready` возвращают 503. При отказе RabbitMQ API сохраняет заявку, возвращает успешный ответ и пишет `event_publish_failed` с её номером. Между коммитом и доставкой возможна потеря события. Повторно создавать заявку для компенсации этого сбоя не нужно.
 
 ## Сети и проверка отказа
 
 | Сеть | Сервисы |
-|---|---|
+| --- | --- |
 | edge | Nginx, HAProxy |
 | api | HAProxy, api-1, api-2 |
-| data | api-1, api-2, PostgreSQL, Redis |
+| data | api-1, api-2, PostgreSQL, Redis и разовое задание backup |
 | messages | api-1, api-2, RabbitMQ, Worker |
 
-Для проверки отказа выполните `docker compose stop api-1`. Через несколько
-секунд запросы к HAProxy обслуживает `api-2`. После
-`docker compose start api-1` и успешных проверок `/ready` оба экземпляра
-снова принимают запросы. Автоматический перезапуск срабатывает при выходе
-процесса. Статус `unhealthy` сам по себе контейнер не перезапускает.
+Если подсеть `api` пересекается с локальной сетью Docker, задайте `API_NETWORK_SUBNET` и свободный `HAPROXY_API_IP` из этой подсети. Для сети `edge` используйте `EDGE_NETWORK_SUBNET` и `NGINX_EDGE_IP`. При ручном переопределении `INTERNAL_CIDRS` сохраните в списке loopback и адрес HAProxy.
 
-Для проверки межсетевого экрана на Linux с Docker Engine и iptables
-выполните `sudo sh infra/firewall/data-network.sh apply helpdesk` после
-старта стенда. Используйте имя своего проекта вместо `helpdesk`, если оно
-переопределено. Правила блокируют новые соединения Redis к PostgreSQL
-и PostgreSQL к Redis внутри сети данных. Счётчики показывает
-`sudo sh infra/firewall/data-network.sh status helpdesk`.
+Для проверки отказа выполните `docker compose stop api-1`. Через несколько секунд запросы к HAProxy обслуживает `api-2`. После `docker compose start api-1` и успешных проверок `/ready` оба экземпляра снова принимают запросы. Автоматический перезапуск срабатывает при выходе процесса.
 
-Повторите `apply` после перезапуска Docker или пересоздания контейнеров
-PostgreSQL и Redis. Для удаления правил проекта выполните
-`sudo sh infra/firewall/data-network.sh remove helpdesk`.
+Для проверки Linux Firewall с Docker Engine и iptables запустите `sudo sh infra/firewall/data-network.sh apply PROJECT` после запуска стенда. Подставьте имя проекта из `docker compose ls`. Правила блокируют новые соединения между Redis и PostgreSQL по их рабочим портам в сети `data`. Счётчики показывает `sudo sh infra/firewall/data-network.sh status PROJECT`. Повторите `apply` после перезапуска Docker или пересоздания PostgreSQL и Redis. Для удаления правил проекта используйте действие `remove`.
 
-## Остановка
+## Проверки и эксплуатация
 
-```sh
-docker compose down
-```
+Проверка ролей, кэша, отказов, Locust и порядок восстановления приведены в [инструкции участника 1](docs/application.md). Настройка сбора логов и двух уведомлений описана в [инструкции Graylog](monitoring/README.md). Для просмотра метрик используйте [Prometheus и Grafana](docs/monitoring.md).
 
-Именованные тома сохраняют данные PostgreSQL и RabbitMQ после остановки.
-
-Для наблюдения за стендом используйте [Prometheus и Grafana](docs/monitoring.md).
 Если для задания №6 требуются поды Kubernetes, используйте
 [вариант с kind](docs/kind.md).
 Результаты испытаний и сценарии перед сдачей собраны

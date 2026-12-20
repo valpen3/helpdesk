@@ -8,4 +8,9 @@
 *.dump
 *.sql.gz
 /backups/
+/reports/
+/secrets/
 /.local/
+/.deps/
+/.venv/
+__pycache__/

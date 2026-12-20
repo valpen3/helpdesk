@@ -30,7 +30,8 @@ docker compose -f docker-compose.yml -f compose.monitoring.yml exec prometheus \
 | nginx | Nginx Prometheus Exporter через внутренний stub_status |
 | prometheus, grafana | Метрики самих сервисов |
 | api | `/metrics` на порту 8000 каждого экземпляра |
-| worker | `/metrics` на порту 9101 при запуске с профилем `worker` |
+| worker | `/metrics` на порту 9101 |
+| graylog, fluent-bit, mongodb | Экспортёры стека логирования при подключении к сети metrics |
 
 Метрики Linux относятся к машине, где работает Docker Engine. При запуске
 через Docker Desktop это Linux-окружение Docker Desktop. Для отчёта о
@@ -39,12 +40,7 @@ docker compose -f docker-compose.yml -f compose.monitoring.yml exec prometheus \
 `CONTAINERD_SOCKET` перед запуском. cAdvisor использует его для метрик
 контейнеров Docker Engine с хранилищем образов containerd.
 
-График времени API ожидает гистограмму
-`helpdesk_http_request_duration_seconds`, а график кэша — счётчик
-`helpdesk_cache_operations_total` с меткой `result`. Имена и метки будут
-сверены при интеграции кода приложения. Цели API и Worker появятся как
-здоровые после запуска соответствующих точек `/metrics`. Цели Graylog,
-его хранилищ и агента зависят от состава стека логирования.
+График времени API использует гистограмму `ticket_api_request_duration_seconds`, график кэша — счётчик `ticket_cache_reads_total` с меткой `result`. Prometheus подключается к API с внутреннего адреса `PROMETHEUS_IP`. Если меняете `METRICS_SUBNET`, обновите этот адрес. При явном переопределении `INTERNAL_CIDRS` добавьте в него адрес Prometheus. Сбор логов и доставка уведомлений настраиваются по [инструкции Graylog](../monitoring/README.md).
 
 ```sh
 docker compose -f docker-compose.yml -f compose.monitoring.yml down

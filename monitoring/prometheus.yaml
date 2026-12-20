@@ -1,0 +1,22 @@
+services:
+  graylog:
+    environment:
+      GRAYLOG_PROMETHEUS_EXPORTER_ENABLED: "true"
+      GRAYLOG_PROMETHEUS_EXPORTER_BIND_ADDRESS: 0.0.0.0:9833
+    networks: [default, metrics]
+  fluent-bit:
+    networks: [default, metrics]
+  mongodb-exporter:
+    image: percona/mongodb_exporter:0.43.1
+    command: ["--mongodb.uri=mongodb://mongodb:27017", "--collect-all"]
+    restart: unless-stopped
+    networks: [default, metrics]
+    logging:
+      driver: journald
+      options:
+        tag: "ticketservice/{{.Name}}"
+
+networks:
+  metrics:
+    external: true
+    name: ${MONITORING_NETWORK:?Set MONITORING_NETWORK to the Compose metrics network}
