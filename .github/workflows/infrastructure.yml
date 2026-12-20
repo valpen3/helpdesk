@@ -1,0 +1,48 @@
+name: Infrastructure checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set temporary credentials
+        shell: bash
+        run: |
+          for name in POSTGRES_PASSWORD RABBITMQ_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+            password=$(openssl rand -hex 24)
+            echo "::add-mask::$password"
+            printf '%s=%s\n' "$name" "$password" >> "$GITHUB_ENV"
+          done
+      - name: Validate configuration
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f compose.monitoring.yml --profile worker config --quiet
+          sh -n infra/firewall/data-network.sh
+          docker run --rm --entrypoint promtool \
+            --mount "type=bind,source=$PWD/infra/prometheus/scrape.yml,target=/tmp/scrape.yml,readonly" \
+            prom/prometheus:v3.2.1 check config /tmp/scrape.yml
+      - name: Check database, cache and broker
+        run: |
+          docker compose up -d --wait --wait-timeout 90 postgres redis rabbitmq
+          row=$(docker compose exec -T postgres sh -ec \
+            'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc "SELECT 1"')
+          test "$row" = 1
+          test "$(docker compose exec -T redis redis-cli ping)" = PONG
+          docker compose exec -T rabbitmq sh -ec \
+            'rabbitmqctl -q authenticate_user "$RABBITMQ_DEFAULT_USER" "$RABBITMQ_DEFAULT_PASS"'
+          docker compose ps --format json | jq -es \
+            'length == 3 and all(.[]; .Health == "healthy" and all(.Publishers[]?; .PublishedPort == 0))'
+      - name: Stop temporary stack
+        if: always()
+        run: docker compose down --volumes
