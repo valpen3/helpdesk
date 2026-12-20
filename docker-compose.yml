@@ -1,35 +1,69 @@
+x-amqp: &amqp
+  RABBITMQ_HOST: rabbitmq
+  RABBITMQ_PORT: "5672"
+  RABBITMQ_USER: ${RABBITMQ_USER:-helpdesk}
+  RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
+
+x-app: &app
+  image: ${COMPOSE_PROJECT_NAME}-app:local
+  build: .
+  restart: unless-stopped
+
+x-api: &api
+  <<: *app
+  environment:
+    <<: *amqp
+    POSTGRES_HOST: postgres
+    POSTGRES_PORT: "5432"
+    POSTGRES_DB: ${POSTGRES_DB:-helpdesk}
+    POSTGRES_USER: ${POSTGRES_USER:-helpdesk}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    REDIS_URL: redis://redis:6379/0
+  networks: [api, data, messages]
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    rabbitmq:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+    start_period: 5s
+
 services:
-  api:
-    build: .
-    environment:
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: "5432"
-      POSTGRES_DB: ${POSTGRES_DB:-helpdesk}
-      POSTGRES_USER: ${POSTGRES_USER:-helpdesk}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-      REDIS_URL: redis://redis:6379/0
-      RABBITMQ_HOST: rabbitmq
-      RABBITMQ_PORT: "5672"
-      RABBITMQ_USER: ${RABBITMQ_USER:-helpdesk}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
-    ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
+  api-1: *api
+  api-2: *api
+
+  worker:
+    <<: *app
+    profiles: [worker]
+    command: ["python", "-m", "app.worker"]
+    environment: *amqp
+    networks: [messages]
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
       rabbitmq:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-      start_period: 5s
+
+  haproxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8080"
+    volumes:
+      - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks: [edge, api]
+    depends_on:
+      - api-1
+      - api-2
 
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [data]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-helpdesk}
       POSTGRES_USER: ${POSTGRES_USER:-helpdesk}
@@ -45,6 +79,8 @@ services:
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    networks: [data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -53,6 +89,8 @@ services:
 
   rabbitmq:
     image: rabbitmq:4.2-alpine
+    restart: unless-stopped
+    networks: [messages]
     hostname: rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-helpdesk}
@@ -65,6 +103,15 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+networks:
+  edge:
+  api:
+    internal: true
+  data:
+    internal: true
+  messages:
+    internal: true
 
 volumes:
   postgres-data:
