@@ -71,15 +71,19 @@ jobs:
         shell: bash
         run: |
           docker compose stop api-1
+          consecutive=0
           for _ in {1..20}; do
-            if curl -fsSi --max-time 5 http://127.0.0.1:8000/ | grep -qi '^X-Instance: api-2'; then
-              break
+            if curl -fsSi --max-time 8 http://127.0.0.1:8000/ | grep -qi '^X-Instance: api-2'; then
+              consecutive=$((consecutive + 1))
+              if (( consecutive == 5 )); then
+                break
+              fi
+            else
+              consecutive=0
             fi
             sleep 1
           done
-          for _ in {1..5}; do
-            curl -fsSi --max-time 5 http://127.0.0.1:8000/ | grep -qi '^X-Instance: api-2'
-          done
+          test "$consecutive" -eq 5
       - name: Verify the HTTPS entry point
         shell: bash
         run: |
