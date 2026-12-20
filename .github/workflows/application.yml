@@ -16,10 +16,11 @@ jobs:
       POSTGRES_PASSWORD: ci-postgres-only
       RABBITMQ_PASSWORD: ci-rabbitmq-only
       BOOTSTRAP_ADMIN_PASSWORD: ci-admin-only-2026
+      COMPOSE_FILE: docker-compose.yml:load/compose.yaml
     steps:
       - uses: actions/checkout@v4
       - name: Start the stand
-        run: docker compose up -d --build --wait --wait-timeout 180
+        run: docker compose up -d --build --wait --wait-timeout 180 api-1 api-2 worker haproxy
       - name: Verify HAProxy and role checks
         shell: bash
         run: |
@@ -64,6 +65,18 @@ jobs:
           docker compose --profile jobs run --rm -T backup bash /scripts/restore.sh "/backups/$archive" tickets_restore_ci 1
           restored=$(docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d tickets_restore_ci -At -c "SELECT role, count(*) FROM users GROUP BY role ORDER BY role" -c "SELECT status FROM tickets"')
           test "$restored" = $'admin|1\nsupport|2\nuser|1\nclosed'
+      - name: Verify the HTTPS entry point
+        shell: bash
+        run: |
+          docker compose down
+          mkdir -p .local/tls
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' \
+            -addext 'subjectAltName=DNS:localhost' \
+            -keyout .local/tls/server.key -out .local/tls/server.crt
+          docker compose -f docker-compose.yml up -d --wait --wait-timeout 180
+          curl -fsS --retry 10 --retry-delay 1 --max-time 5 --cacert .local/tls/server.crt https://localhost:8443/ |
+            grep -q 'Hello World'
+          test "$(curl -s -o /dev/null -w '%{http_code}' --cacert .local/tls/server.crt https://localhost:8443/metrics)" = 404
       - name: Print diagnostics
         if: failure()
         run: docker compose logs --no-color
