@@ -35,8 +35,8 @@ scrape_configs:
     static_configs:
       - targets: ["nginx-exporter:9113"]
   - job_name: api
-    static_configs:
-      - targets: ["api-1:8000", "api-2:8000"]
+    file_sd_configs:
+      - files: [/etc/prometheus/api-targets.yml]
   - job_name: worker
     static_configs:
       - targets: ["worker:9101"]

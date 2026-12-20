@@ -28,9 +28,12 @@ jobs:
         run: |
           docker compose config --quiet
           docker compose -f docker-compose.yml -f compose.monitoring.yml --profile worker config --quiet
+          docker compose -f docker-compose.yml -f compose.monitoring.yml -f compose.kind.yml -f compose.kind.monitoring.yml config --quiet
           sh -n infra/firewall/data-network.sh
+          sh -n infra/kind/connect.sh
           docker run --rm --entrypoint promtool \
             --mount "type=bind,source=$PWD/infra/prometheus/scrape.yml,target=/tmp/scrape.yml,readonly" \
+            --mount "type=bind,source=$PWD/infra/prometheus/api-targets.yml,target=/etc/prometheus/api-targets.yml,readonly" \
             prom/prometheus:v3.2.1 check config /tmp/scrape.yml
       - name: Check database, cache and broker
         run: |
