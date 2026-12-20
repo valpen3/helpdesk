@@ -1,0 +1,97 @@
+services:
+  api-1:
+    networks: [metrics]
+  api-2:
+    networks: [metrics]
+  worker:
+    networks: [metrics]
+  haproxy:
+    networks: [metrics]
+  rabbitmq:
+    networks: [metrics]
+    volumes:
+      - ./infra/prometheus/rabbitmq-plugins.conf:/etc/rabbitmq/enabled_plugins:ro
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    restart: unless-stopped
+    volumes:
+      - ./infra/prometheus/scrape.yml:/etc/prometheus/prometheus.yml:ro
+      - ${TLS_CA_FILE:-./.local/ca/ca.crt}:/etc/prometheus/helpdesk-ca.crt:ro
+      - prometheus-data:/prometheus
+    networks: [metrics]
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    restart: unless-stopped
+    group_add: ["101"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_SERVER_PROTOCOL: https
+      GF_SERVER_CERT_FILE: /tls/server.crt
+      GF_SERVER_CERT_KEY: /tls/server.key
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3443}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/helpdesk-dashboards:ro
+      - ${TLS_DIR:-./.local/tls}:/tls:ro
+    networks: [metrics, dashboard]
+
+  nginx-exporter:
+    image: nginx/nginx-prometheus-exporter:1.4.1
+    command: ["--nginx.scrape-uri=http://nginx:8081/stub_status"]
+    restart: unless-stopped
+    networks: [edge, metrics]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    restart: unless-stopped
+    environment:
+      DATA_SOURCE_URI: postgres:5432/${POSTGRES_DB:-helpdesk}?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-helpdesk}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    networks: [data, metrics]
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.67.0
+    restart: unless-stopped
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    networks: [data, metrics]
+
+  node-exporter:
+    image: prom/node-exporter:v1.9.1
+    restart: unless-stopped
+    command: ["--path.rootfs=/host"]
+    pid: host
+    volumes:
+      - /:/host:ro
+    networks: [metrics]
+
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.61.1
+    restart: unless-stopped
+    cgroup: host
+    volumes:
+      - /:/rootfs:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - type: bind
+        source: ${CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
+        target: /run/containerd/containerd.sock
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [metrics]
+
+networks:
+  metrics:
+    internal: true
+  dashboard:
+
+volumes:
+  prometheus-data:
+  grafana-data:
