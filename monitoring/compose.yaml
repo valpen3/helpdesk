@@ -1,0 +1,83 @@
+name: ticketservice-logging
+x-journald: &journald
+  driver: journald
+  options:
+    tag: "ticketservice/{{.Name}}"
+
+services:
+  mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    volumes:
+      - mongodb-data:/data/db
+      - mongodb-config:/data/configdb
+    logging: *journald
+
+  datanode:
+    image: graylog/graylog-datanode:7.2
+    restart: unless-stopped
+    depends_on:
+      - mongodb
+    environment:
+      GRAYLOG_DATANODE_NODE_ID_FILE: /var/lib/graylog-datanode/node-id
+      GRAYLOG_DATANODE_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET:?Configure GRAYLOG_PASSWORD_SECRET}
+      GRAYLOG_DATANODE_MONGODB_URI: mongodb://mongodb:27017/graylog
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    volumes:
+      - datanode-data:/var/lib/graylog-datanode
+    logging: *journald
+
+  graylog:
+    image: graylog/graylog:7.2
+    hostname: graylog
+    restart: unless-stopped
+    entrypoint: ["/usr/bin/tini", "--", "/docker-entrypoint.sh"]
+    depends_on:
+      - mongodb
+      - datanode
+    environment:
+      GRAYLOG_NODE_ID_FILE: /usr/share/graylog/data/data/node-id
+      GRAYLOG_PASSWORD_SECRET: ${GRAYLOG_PASSWORD_SECRET:?Configure GRAYLOG_PASSWORD_SECRET}
+      GRAYLOG_ROOT_PASSWORD_SHA2: ${GRAYLOG_ROOT_PASSWORD_SHA2:?Configure GRAYLOG_ROOT_PASSWORD_SHA2}
+      GRAYLOG_MONGODB_URI: mongodb://mongodb:27017/graylog
+      GRAYLOG_HTTP_BIND_ADDRESS: 0.0.0.0:9000
+      GRAYLOG_HTTP_EXTERNAL_URI: http://127.0.0.1:9000/
+    ports:
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - graylog-data:/usr/share/graylog/data
+    logging: *journald
+
+  fluent-bit:
+    image: fluent/fluent-bit:4.2
+    restart: unless-stopped
+    depends_on:
+      - graylog
+    user: "0:0"
+    command: ["-c", "/fluent-bit/etc/ticketservice.conf"]
+    volumes:
+      - /etc/machine-id:/etc/machine-id:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /run/log/journal:/run/log/journal:ro
+      - ./fluent-bit.conf:/fluent-bit/etc/ticketservice.conf:ro
+      - ./normalize.lua:/fluent-bit/etc/normalize.lua:ro
+      - fluent-bit-state:/state
+    logging: *journald
+
+  webhook:
+    image: python:3.12-slim
+    user: "10001:10001"
+    restart: unless-stopped
+    command: ["python", "-u", "/receiver.py"]
+    volumes:
+      - ./receiver.py:/receiver.py:ro
+    logging: *journald
+
+volumes:
+  mongodb-data:
+  mongodb-config:
+  datanode-data:
+  graylog-data:
+  fluent-bit-state:

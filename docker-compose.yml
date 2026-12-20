@@ -11,8 +11,13 @@ x-app: &app
 
 x-api: &api
   <<: *app
-  environment:
+  environment: &api-env
     <<: *amqp
+    BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-admin}
+    BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
+    ALLOWED_CLIENT_CIDRS: ${ALLOWED_CLIENT_CIDRS:-0.0.0.0/0,::/0}
+    INTERNAL_CIDRS: ${INTERNAL_CIDRS:-127.0.0.1/32,::1/128,${HAPROXY_API_IP:-172.30.251.2}/32,${PROMETHEUS_IP:-172.30.253.2}/32}
+    TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-${HAPROXY_API_IP:-172.30.251.2}}
     POSTGRES_HOST: postgres
     POSTGRES_PORT: "5432"
     POSTGRES_DB: ${POSTGRES_DB:-helpdesk}
@@ -35,14 +40,24 @@ x-api: &api
     start_period: 5s
 
 services:
-  api-1: *api
-  api-2: *api
+  api-1:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_NAME: api-1
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_NAME: api-2
 
   worker:
     <<: *app
-    profiles: [worker]
-    command: ["python", "-m", "app.worker"]
-    environment: *amqp
+    command: ["python", "-m", "ticketservice.worker"]
+    environment:
+      <<: *amqp
+      INSTANCE_NAME: worker
     networks: [messages]
     depends_on:
       rabbitmq:
@@ -54,9 +69,13 @@ services:
     environment:
       API_1_ENDPOINT: api-1:8000
       API_2_ENDPOINT: api-2:8000
+      NGINX_EDGE_IP: ${NGINX_EDGE_IP:-172.30.252.2}
     volumes:
       - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    networks: [edge, api]
+    networks:
+      edge:
+      api:
+        ipv4_address: ${HAPROXY_API_IP:-172.30.251.2}
     depends_on:
       - api-1
       - api-2
@@ -77,7 +96,9 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    networks: [edge]
+    networks:
+      edge:
+        ipv4_address: ${NGINX_EDGE_IP:-172.30.252.2}
     depends_on:
       - haproxy
     healthcheck:
@@ -130,10 +151,37 @@ services:
       retries: 12
       start_period: 20s
 
+  backup:
+    profiles: [jobs]
+    image: postgres:16-bookworm
+    user: "${BACKUP_UID:-1000}:${BACKUP_GID:-1000}"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-helpdesk}
+      PGDATABASE: ${POSTGRES_DB:-helpdesk}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      BACKUP_DIR: /backups
+    volumes:
+      - ./scripts:/scripts:ro
+      - ./backups:/backups
+    command: ["bash", "/scripts/backup.sh"]
+    networks: [data]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 networks:
   edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_NETWORK_SUBNET:-172.30.252.0/28}
+          ip_range: ${EDGE_NETWORK_IP_RANGE:-172.30.252.8/29}
   api:
     internal: true
+    ipam:
+      config:
+        - subnet: ${API_NETWORK_SUBNET:-172.30.251.0/28}
+          ip_range: ${API_NETWORK_IP_RANGE:-172.30.251.8/29}
   data:
     internal: true
   messages:

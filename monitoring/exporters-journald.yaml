@@ -1,0 +1,20 @@
+x-journald: &journald
+  driver: journald
+  options:
+    tag: "ticketservice/{{.Name}}"
+
+services:
+  prometheus:
+    logging: *journald
+  grafana:
+    logging: *journald
+  nginx-exporter:
+    logging: *journald
+  postgres-exporter:
+    logging: *journald
+  redis-exporter:
+    logging: *journald
+  node-exporter:
+    logging: *journald
+  cadvisor:
+    logging: *journald

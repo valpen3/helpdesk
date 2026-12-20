@@ -1,0 +1,22 @@
+x-journald: &journald
+  driver: journald
+  options:
+    tag: "ticketservice/{{.Name}}"
+
+services:
+  api-1:
+    logging: *journald
+  api-2:
+    logging: *journald
+  haproxy:
+    logging: *journald
+  nginx:
+    logging: *journald
+  worker:
+    logging: *journald
+  postgres:
+    logging: *journald
+  redis:
+    logging: *journald
+  rabbitmq:
+    logging: *journald

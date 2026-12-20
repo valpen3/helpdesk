@@ -1,4 +1,9 @@
 .git
+.deps/
+.venv/
+secrets/
+reports/
+**/__pycache__/
 .env*
 **/*.key
 **/*.pem

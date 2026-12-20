@@ -28,12 +28,34 @@ postgres=$(service_ip postgres data)
 redis=$(service_ip redis data)
 rabbitmq=$(service_ip rabbitmq messages)
 
+# NodePort preserves the peer IP with externalTrafficPolicy: Local.
+if [ -z "$(compose ps -q haproxy)" ]; then
+    compose up -d --no-deps haproxy
+fi
+kind_ip() {
+    docker inspect --format '{{with index .NetworkSettings.Networks "kind"}}{{.IPAddress}}{{end}}' "$1"
+}
+haproxy=$(kind_ip "$(compose ps -q haproxy)")
+if [ -z "$haproxy" ]; then
+    echo "HAProxy must be attached to the kind network" >&2
+    exit 1
+fi
+internal="127.0.0.1/32,::1/128,$haproxy/32"
+prometheus=$(docker ps -q +    --filter "label=com.docker.compose.project=$project" +    --filter "label=com.docker.compose.service=prometheus")
+if [ -n "$prometheus" ]; then
+    prometheus_ip=$(kind_ip "$prometheus")
+    if [ -n "$prometheus_ip" ]; then
+        internal="$internal,$prometheus_ip/32"
+    fi
+fi
+
 kubectl --context "$context" create namespace helpdesk --dry-run=client -o yaml |
     kubectl --context "$context" apply -f -
 
 config=$(compose --profile compose-api config --format json)
 secret=$(printf '%s\n' "$config" |
-    jq -ce --arg pg "$postgres" --arg redis "$redis" --arg rabbit "$rabbitmq" '
+    jq -ce --arg pg "$postgres" --arg redis "$redis" --arg rabbit "$rabbitmq" \
+      --arg proxy "$haproxy" --arg internal "$internal" '
       {
         apiVersion: "v1",
         kind: "Secret",
@@ -43,7 +65,9 @@ secret=$(printf '%s\n' "$config" |
           .services["api-1"].environment + {
             POSTGRES_HOST: $pg,
             REDIS_URL: ("redis://" + $redis + ":6379/0"),
-            RABBITMQ_HOST: $rabbit
+            RABBITMQ_HOST: $rabbit,
+            TRUSTED_PROXY_IPS: $proxy,
+            INTERNAL_CIDRS: $internal
           }
           | map_values(tostring | @base64)
         )
