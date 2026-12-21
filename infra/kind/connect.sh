@@ -41,7 +41,9 @@ if [ -z "$haproxy" ]; then
     exit 1
 fi
 internal="127.0.0.1/32,::1/128,$haproxy/32"
-prometheus=$(docker ps -q +    --filter "label=com.docker.compose.project=$project" +    --filter "label=com.docker.compose.service=prometheus")
+prometheus=$(docker ps -q \
+    --filter "label=com.docker.compose.project=$project" \
+    --filter "label=com.docker.compose.service=prometheus")
 if [ -n "$prometheus" ]; then
     prometheus_ip=$(kind_ip "$prometheus")
     if [ -n "$prometheus_ip" ]; then
