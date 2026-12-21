@@ -738,6 +738,11 @@ jmon ps
 
 `--env-file` указывает корневой `.env`. `gl up` запускает MongoDB, Data Node, Graylog, Fluent Bit и webhook. `logs graylog` нужен для локального preflight, временные данные входа из него не прикладывайте к отчёту. На `http://127.0.0.1:9000` пройдите настройку CA и Data Node, войдите администратором. В **System → Inputs** создайте глобальный **GELF TCP** на `0.0.0.0:12201`. `jmon up` применяет драйвер journald к приложению и экспортёрам. Оверлей `monitoring/prometheus.yaml` подключает цели логирования к сети `MONITORING_NETWORK`. `ps` подтверждает фактические имена источников. [Graylog в Docker](https://go2docs.graylog.org/current/downloading_and_installing_graylog/graylog_and_docker.htm).
 
+Если для нового локального стенда в `.env` установлено
+`GRAYLOG_SELFSIGNED_STARTUP=true`, Graylog сам подготовит сертификаты для
+Data Node. После запуска войдите под заданной парой администратора
+и создайте GELF input. [Источник настройки](../monitoring/README.md).
+
 ### Полнота журналов
 
 ```bash

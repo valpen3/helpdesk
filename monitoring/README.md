@@ -12,6 +12,11 @@ docker compose -f docker-compose.yml -f monitoring/journald.yaml up -d --build
 
 Откройте `http://127.0.0.1:9000`. Используйте временные данные входа из блока preflight в журнале Graylog, пройдите настройку CA и Data Node, затем войдите с администраторским паролем. В **System → Inputs** создайте глобальный **GELF TCP** на `0.0.0.0:12201`. Этот порт доступен агенту через сеть контейнеров.
 
+Для нового локального стенда можно задать `GRAYLOG_SELFSIGNED_STARTUP=true`
+в `.env` перед запуском. Graylog сам выпустит сертификаты для связи с Data Node,
+после запуска можно сразу войти как `admin` с заданным паролем. Вход GELF
+настраивается отдельно. [Параметр запуска Graylog](https://github.com/Graylog2/graylog2-server/blob/master/graylog2-server/src/main/java/org/graylog2/Configuration.java).
+
 Fluent Bit читает journald. Для сбора логов Prometheus, Grafana и экспортёров запустите основной стенд с обоими Compose-оверлеями для журнала.
 
 ```sh
