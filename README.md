@@ -4,6 +4,9 @@
 
 ## Запуск
 
+На Windows весь стенд, включая firewall и Graylog, можно запустить
+в одной Ubuntu WSL2. [Инструкция для Windows и WSL](docs/acceptance.md#подготовка-на-windows-с-ubuntu-wsl).
+
 Нужны Docker и Docker Compose. Скопируйте `.env.example` в `.env` и заполните `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD` и `BOOTSTRAP_ADMIN_PASSWORD`. Пароль администратора должен содержать 12–128 печатных ASCII-символов. При первом запуске API создаст таблицы и первого администратора. После этого смена значений `BOOTSTRAP_ADMIN_*` в `.env` не меняет существующую учётную запись. Пароли БД и брокера, заданные при инициализации томов, меняйте также в соответствующем сервисе. Подготовьте TLS-сертификат и ключ по [инструкции учебного УЦ](docs/tls.md).
 
 ```sh
@@ -51,3 +54,5 @@ docker compose logs -f api-1 api-2 worker
 [вариант с kind](docs/kind.md).
 Результаты испытаний и сценарии перед сдачей собраны
 в [проверках инфраструктуры](docs/verification.md).
+Для подготовки к защите начните с [простого объяснения](docs/theory.md)
+и [плана проверки по шагам](docs/acceptance.md).

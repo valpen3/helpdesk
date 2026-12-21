@@ -39,6 +39,8 @@ docker compose -f docker-compose.yml -f compose.monitoring.yml exec prometheus \
 Если сокет containerd находится по другому пути, задайте
 `CONTAINERD_SOCKET` перед запуском. cAdvisor использует его для метрик
 контейнеров Docker Engine с хранилищем образов containerd.
+Если Docker Engine использует нестандартный Unix-сокет, укажите его путь
+в `CADVISOR_DOCKER_SOCKET`, чтобы cAdvisor наблюдал тот же Engine.
 
 График времени API использует гистограмму `ticket_api_request_duration_seconds`, график кэша — счётчик `ticket_cache_reads_total` с меткой `result`. Prometheus подключается к API с внутреннего адреса `PROMETHEUS_IP`. При смене `METRICS_SUBNET` обновите вложенный динамический диапазон `METRICS_IP_RANGE` и оставьте адрес Prometheus за его пределами. При явном переопределении `INTERNAL_CIDRS` добавьте в него адрес Prometheus. Сбор логов и доставка уведомлений настраиваются по [инструкции Graylog](../monitoring/README.md).
 

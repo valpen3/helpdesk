@@ -53,8 +53,9 @@ kubectl --context kind-helpdesk-pods -n helpdesk rollout restart deployment
 ```
 
 Для проверки правил межсетевого экрана используйте
-`sudo sh infra/firewall/data-network.sh apply helpdesk-kind` на Linux-хосте
-Docker с iptables. Перед остановкой удалите правила командой с `remove`.
+`sudo env DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" sh infra/firewall/data-network.sh apply helpdesk-kind`
+на Linux-хосте Docker с iptables, включая Ubuntu WSL с нативным Engine.
+Перед остановкой удалите правила командой с `remove`.
 
 Удалите учебный кластер командой `kind delete cluster --name helpdesk-pods`,
 затем остановите Compose той же командой с `down`.
