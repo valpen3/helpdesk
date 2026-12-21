@@ -81,7 +81,12 @@ services:
       - /:/rootfs:ro
       - /sys:/sys:ro
       - /var/lib/docker:/var/lib/docker:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - type: bind
+        source: ${CADVISOR_DOCKER_SOCKET:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ${CONTAINERD_SOCKET:-/run/containerd/containerd.sock}
         target: /run/containerd/containerd.sock
