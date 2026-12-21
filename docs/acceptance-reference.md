@@ -20,6 +20,9 @@
 
 ## 0. Подготовка
 
+Если Ubuntu WSL, Docker, `.env` и HTTPS уже настроены, переходите сразу к
+[проверке №2](#2-запуск-и-здравие-системы). Ниже описана установка с нуля.
+
 ### TicketService на Windows с одной Ubuntu в WSL2
 
 Для хостовой части достаточно Windows и одной Ubuntu WSL2. В Ubuntu работают
@@ -138,7 +141,10 @@ journalctl --since "5 minutes ago" CONTAINER_TAG="ticketservice/$project-api-1-1
 Для остановки сохраните те же `-f`, `-p`, окружение и сокет, заменив
 `up` на `down`. Томам и локальным доступам это не меняет содержимое.
 
-### Общие команды подготовки
+### Установка с нуля
+
+Этот раздел нужен только для новой машины или отдельной чистой копии.
+При проверке текущего стенда здесь выполнять ничего не требуется.
 
 Compose можно проверять на WSL2 с Docker Desktop. Для настоящего `DOCKER-USER` и сквозной проверки journald нужен Linux-хост Docker Engine с iptables и systemd. Правила и журнал относятся к машине, где работает daemon. Docker Desktop использует Linux-окружение, отдельное от пользовательского WSL-дистрибутива.
 
@@ -158,33 +164,56 @@ set -o pipefail
 
 `git clone` создаёт свежую копию, `cd` входит в неё, `rev-parse` печатает версию, `status` показывает изменения. `docker version` проверяет CLI и Engine, `docker compose version` — плагин. `mkdir -p` создаёт каталоги артефактов и ключей, `cp` копирует шаблон только в новой копии. `set -o pipefail` не даёт `tee` или другой последней команде скрыть ошибку предыдущей в конвейере. В `.env` заполните `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `BOOTSTRAP_ADMIN_PASSWORD` и для №9 `GRAFANA_ADMIN_PASSWORD`. `openssl rand -hex 24` генерирует случайное значение из 24 байт. Bootstrap создаёт администратора в пустой БД. Изменение переменной не меняет пароль существующей записи. Не прикладывайте `.env`, приватные ключи, содержимое резервных копий и вывод `compose config` без `--quiet` к общему отчёту.
 
+### Подготовка терминала
+
+Перед задачами №3 и далее выполните этот блок из корня проекта в
+**каждом новом терминале Ubuntu** после выбора Docker Engine.
+`dc`, `load` и `mon` — функции Bash. Устанавливать
+пакет с именем `dc` не требуется. Без этого блока `$CA` и `$URL` будут пустыми.
+
 ```bash
-export P=helpdesk-check
+mkdir -p reports
+set -o pipefail
+P=$(docker compose config --format json | jq -er .name)
+export P
 dc() { docker compose -p "$P" "$@"; }
 load() { dc -f docker-compose.yml -f load/compose.yaml "$@"; }
 mon() { dc -f docker-compose.yml -f compose.monitoring.yml "$@"; }
 export CA="$PWD/.local/ca/ca.crt" URL=https://localhost:8443 LOAD_URL=http://127.0.0.1:8000
+dc config --quiet
+```
+
+`P` получает фактическое имя проекта из конфигурации Compose. Например,
+если в `.env` задан `COMPOSE_PROJECT_NAME=helpdesk-local`, команды попадут
+в этот стенд. Пароль администратора нужен начиная с проверки заявок:
+
+```bash
 export BOOTSTRAP_ADMIN_USERNAME=admin
 read -rsp 'Пароль bootstrap-администратора из .env: ' BOOTSTRAP_ADMIN_PASSWORD
 printf '\n'
 export BOOTSTRAP_ADMIN_PASSWORD
-dc config --quiet
 ```
 
 `export` делает переменную доступной дочерним процессам. `-p` фиксирует имя проекта. `-f` накладывает файлы слева направо, `"$@"` передаёт аргументы функции без изменений. `dc` означает штатный HTTPS-стенд, `load` добавляет тестовый вход HAProxy на loopback, `mon` добавляет мониторинг. `read -rsp` вводит пароль без эха, `printf` переводит строку. Пароль из окружения имеет приоритет над `.env`, укажите то же значение. `config --quiet` проверяет модель без печати секретов. При смене портов обновите URL. При параллельных стендах задайте непересекающиеся подсети и динамические пулы, согласованные статические IP и разные опубликованные порты. Проще переключать режимы последовательно.
 
 ### Первый сертификат для HTTPS
 
+Пропустите этот блок, если HTTPS уже работает. Выпуск с нуля меняет файлы
+удостоверяющего центра и нужен только для нового стенда.
+
 ```bash
 export HELPDESK_CA_DIR="$PWD/.local/ca"
 umask 077
-mkdir -p "$HELPDESK_CA_DIR/issued" .local/tls
-touch "$HELPDESK_CA_DIR/index.txt"
-printf '1000\n' > "$HELPDESK_CA_DIR/serial"
-printf '1000\n' > "$HELPDESK_CA_DIR/crlnumber"
-openssl req -new -x509 -newkey rsa:3072 -nodes -days 365 \
-  -subj '/CN=Helpdesk training CA' -config infra/tls/openssl-ca.cnf \
-  -extensions ca_cert -keyout "$HELPDESK_CA_DIR/ca.key" -out "$CA"
+if [ ! -e "$HELPDESK_CA_DIR" ]; then
+  mkdir -p "$HELPDESK_CA_DIR/issued"
+  touch "$HELPDESK_CA_DIR/index.txt"
+  printf '1000\n' > "$HELPDESK_CA_DIR/serial"
+  printf '1000\n' > "$HELPDESK_CA_DIR/crlnumber"
+  openssl req -new -x509 -newkey rsa:3072 -nodes -days 365 \
+    -subj '/CN=Helpdesk training CA' -config infra/tls/openssl-ca.cnf \
+    -extensions ca_cert -keyout "$HELPDESK_CA_DIR/ca.key" -out "$CA"
+fi
+mkdir -p .local/tls
 
 issue_tls() {
   openssl req -new -newkey rsa:2048 -nodes -subj '/CN=helpdesk.test' \
@@ -193,36 +222,51 @@ issue_tls() {
     -in "$HELPDESK_CA_DIR/server.csr" -out .local/tls/server.next.crt &&
   openssl verify -purpose sslserver -verify_hostname localhost \
     -CAfile "$CA" .local/tls/server.next.crt &&
+  test "$(openssl pkey -in .local/tls/server.next.key -pubout)" = \
+    "$(openssl x509 -in .local/tls/server.next.crt -noout -pubkey)" &&
   sudo chgrp 101 .local/tls .local/tls/server.next.key .local/tls/server.next.crt &&
   chmod 750 .local/tls &&
   chmod 640 .local/tls/server.next.key .local/tls/server.next.crt &&
   mv .local/tls/server.next.key .local/tls/server.key &&
   mv .local/tls/server.next.crt .local/tls/server.crt
 }
-issue_tls
+if [ ! -e .local/tls/server.key ] && [ ! -e .local/tls/server.crt ]; then
+  issue_tls
+fi
 chmod 644 "$CA"
 ```
 
 - `umask 077` ограничивает права новых файлов. `touch` создаёт журнал УЦ, `printf >` записывает начальные шестнадцатеричные номера сертификатов и CRL. Эти строки выполняются **только при создании пустого УЦ**.
 - Первый `openssl req -x509` создаёт самоподписанный CA. `-newkey` генерирует ключ, `-nodes` оставляет его без парольного шифрования, `-days` задаёт срок, `-subj` — имя, `-config` и `-extensions` — профиль, `-keyout` и `-out` — места записи.
 - Второй `req` создаёт ключ сервера и запрос CSR. `openssl ca` подписывает запрос профилем `server_cert`. `-batch` убирает диалог, `-notext` оставляет PEM. `verify` проверяет цепочку, назначение и имя. `&&` прерывает последовательность при ошибке.
-- `chgrp 101` выбирает группу Nginx, `chmod 750/640` даёт ей обход каталога и чтение пары, `mv` устанавливает подготовленные файлы. `644` применяется только к публичному сертификату УЦ, который читает Prometheus. В Docker Desktop способ установки прав на bind-mount зависит от файловой системы. [Инструкция УЦ](tls.md).
+- `test` сравнивает открытые ключи из подготовленных файлов. `chgrp 101` выбирает группу Nginx, `chmod 750/640` даёт ей обход каталога и чтение пары, `mv` устанавливает подготовленные файлы. `644` применяется только к публичному сертификату УЦ, который читает Prometheus. Блок сохраняет существующую пару сервера. Для её замены используйте `issue_tls` в разделе №7. [Инструкция УЦ](tls.md).
 
 ## №2. Запуск и здравие системы
 
+Этот блок можно выполнять сразу на уже запущенном стенде. Он не использует
+`dc`, `$CA` или `$URL`. Если в новом терминале выбран другой Docker Engine,
+сначала [выберите Engine Ubuntu](#подготовка-ubuntu).
+
 ```bash
-dc up -d --build --wait --wait-timeout 180
-dc ps | tee reports/02-containers.txt
-curl -fsSi --cacert "$CA" "$URL/" | tee reports/02-hello.txt
-dc exec -T api-1 python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8000/health', timeout=5).read().decode())"
-dc exec -T api-1 python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8000/ready', timeout=5).read().decode())"
+mkdir -p reports
+set -o pipefail
+docker compose ps | tee reports/02-containers.txt
+curl -fsSi --cacert .local/ca/ca.crt https://localhost:8443/ | tee reports/02-hello.txt
+docker compose exec -T api-1 python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8000/health', timeout=5).read().decode())"
+docker compose exec -T api-1 python -c "from urllib.request import urlopen; print(urlopen('http://127.0.0.1:8000/ready', timeout=5).read().decode())"
 ```
 
-`up` создаёт/обновляет ресурсы, `-d` оставляет фоновые контейнеры, `--build` собирает образ, `--wait` ждёт работоспособности/healthcheck, `--wait-timeout` ограничивает ожидание секундами. `ps` показывает состояния и публикации, `tee` дублирует вывод в файл. `curl -fsSi` делает ошибочные коды ошибкой команды, скрывает прогресс, показывает ошибки и заголовки. `--cacert` включает доверие к учебному УЦ. `exec -T` запускает Python в контейнере без TTY, `python -c` делает внутренний HTTP GET. `127.0.0.1:8000` здесь относится к API-контейнеру.
+Если контейнеров ещё нет и это первый запуск, выполните
+`docker compose up -d --build --wait --wait-timeout 180`. `up` создаёт или обновляет ресурсы, `-d` оставляет контейнеры в фоне, `--build` собирает образ, `--wait` ждёт проверок состояния, `--wait-timeout` ограничивает ожидание секундами.
+
+`mkdir -p` создаёт папку отчётов, `set -o pipefail` сохраняет ошибки команд перед `tee`. `ps` показывает состояния и опубликованные порты, `tee` дублирует вывод в файл. `curl -fsSi` сообщает об ошибочном HTTP-коде, скрывает прогресс, показывает ошибки и заголовки. `--cacert` проверяет доверие к учебному УЦ. `exec -T` запускает Python в контейнере без TTY, `python -c` делает внутренний HTTP GET. `127.0.0.1:8000` здесь относится к API-контейнеру.
 
 Сохраните `200`, `{"message":"Hello World"}` и `X-Instance`. Штатный набор — восемь контейнеров: Nginx, HAProxy, API ×2, Worker, PostgreSQL, Redis, RabbitMQ. Четыре компонента базового этапа присутствуют в этой конфигурации. `/health` отвечает `ok`, `/ready` — `ready` из контейнера. Через HAProxy эти служебные пути возвращают `404`.
 
 ## №3. Заявка, Redis и RabbitMQ
+
+Перед этим заданием задайте функции и переменные из блока
+[«Подготовка терминала»](#подготовка-терминала), если их ещё нет в этой сессии.
 
 ```bash
 dc down
